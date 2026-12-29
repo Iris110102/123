@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>bool 的俄羅斯方塊</title>
+  <style>
+    body {
+      background: #1a1a2e;
+      color: #ffffff;
+      font-family: "Microsoft JhengHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 10px;
+      box-sizing: border-box;
+      touch-action: manipulation; /* 防止手機連點放大 */
+    }
+    .header {
+      display: flex;
+      gap: 25px;
+      font-size: 20px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #4ecca3;
+    }
+    canvas {
+      background: #0f0f1a;
+      border: 3px solid #4ecca3;
+      border-radius: 8px;
+      box-shadow: 0 0 15px rgba(78, 204, 163, 0.3);
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 85px);
+      gap: 12px;
+      margin-top: 18px;
+    }
+    button {
+      height: 60px;
+      font-size: 24px;
+      border: none;
+      border-radius: 12px;
+      background: #4ecca3;
+      color: #1a1a2e;
+      font-weight: bold;
+      cursor: pointer;
+      user-select: none;
+    }
+    button:active {
+      background: #38a883;
+      transform: scale(0.96);
+    }
+    #restartBtn {
+      display: none;
+      margin-top: 15px;
+      padding: 0 24px;
+      height: 48px;
+      font-size: 18px;
+      background: #e94560;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>消行數：<span id="lines">0</span></div>
+    <div>分數：<span id="score">0</span></div>
+  </div>
+
+  <!-- 15欄 x 10列，每格 22px -> 寬 330, 高 220 -->
+  <canvas id="game" width="330" height="220"></canvas>
+
+  <!-- 手機觸控操作按鈕 -->
+  <div class="controls">
+    <div></div>
+    <button onclick="handleInput('w')">🔄</button>
+    <div></div>
+    <button onclick="handleInput('a')">⬅️</button>
+    <button onclick="handleInput('s')">⬇️</button>
+    <button onclick="handleInput('d')">➡️</button>
+  </div>
+
+  <button id="restartBtn" onclick="resetGame()">再玩一次</button>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const CELL = 22; // 每個格子的像素大小
+
+    // 1. 對應你 C++ 的 10x15 地圖陣列 a
+    let a = [];
+    function initMap() {
+      a = [
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'],
+        ['|','_','_','_','_','_','_','_','_','_','_','_','_','_','|']
+      ];
+    }
+
+    // 2. 對應你 C++ 的四維方塊陣列 b[4][4][3][3]
+    const b = [
+      [
+        [ ['*','*','*'],[' ','*',' '],[' ',' ',' '] ], // 原狀
+        [ [' ',' ','*'],[' ','*','*'],[' ',' ','*'] ], // 向右90
+        [ [' ',' ',' '],[' ','*',' '],['*','*','*'] ], // 向下180
+        [ ['*',' ',' '],['*','*',' '],['*',' ',' '] ]  // 向左90
+      ],
+      [
+        [ ['*','*','*'],[' ',' ','*'],[' ',' ',' '] ],
+        [ [' ',' ','*'],[' ',' ','*'],[' ','*','*'] ],
+        [ [' ',' ',' '],['*',' ',' '],['*','*','*'] ],
+        [ ['*','*',' '],['*',' ',' '],['*',' ',' '] ]
+      ],
+      [
+        [ ['*','*','*'],[' ',' ',' '],[' ',' ',' '] ],
+        [ [' ',' ','*'],[' ',' ','*'],[' ',' ','*'] ],
+        [ [' ',' ',' '],[' ',' ',' '],['*','*','*'] ],
+        [ ['*',' ',' '],['*',' ',' '],['*',' ',' '] ]
+      ],
+      [
+        [ ['*','*','*'],['*',' ','*'],[' ',' ',' '] ],
+        [ [' ','*','*'],[' ',' ','*'],[' ','*','*'] ],
+        [ [' ',' ',' '],['*',' ','*'],['*','*','*'] ],
+        [ ['*','*',' '],['*',' ',' '],['*','*',' '] ]
+      ]
+    ];
+
+    // 對應你的狀態變數
+    let end = false;
+    let n = 0; // 隨機圖形
+    let m = 0; // 旋轉狀態
+    let x = 0; // 垂直位置 (列 row)
+    let y = 6; // 水平位置 (欄 col)
+    let score = 0;
+    let lines = 0;
+
+    // 生成新方塊
+    function spawnPiece() {
+      n = Math.floor(Math.random() * 4);
+      m = 0;
+      x = 0;
+      y = 6;
+    }
+
+    // 檢查當下是否還能往下掉 (對應你的 down 判斷)
+    function checkDown() {
+      let down = true;
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (b[n][m][i][j] === '*') {
+            if (i + x + 1 >= 9 || a[i + x + 1][j + y] === '*') {
+              down = false;
+            }
+          }
+        }
+      }
+      return down;
+    }
+
+    // 處理按鍵與按鈕輸入 (對應你的 a, d, w, s 邏輯)
+    function handleInput(move) {
+      if (end) return;
+
+      let left = true;
+      let right = true;
+
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (b[n][m][i][j] === '*') {
+            if (j + y + 1 >= 14 || a[i + x][j + y + 1] === '*') {
+              right = false;
+            }
+            if (j + y - 1 <= 0 || a[i + x][j + y - 1] === '*') {
+              left = false;
+            }
+          }
+        }
+      }
+
+      if (move === 'a' && left) { y--; }
+      if (move === 'd' && right) { y++; }
+      if (move === 'w') {
+        let next = (1 + m) % 4;
+        let canturn = true;
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            if (b[n][next][i][j] === '*') {
+              if (i + x >= 9 || j + y <= 0 || j + y >= 14 || a[i + x][j + y] === '*') {
+                canturn = false;
+              }
+            }
+          }
+        }
+        if (canturn) { m = next; }
+      }
+      if (move === 's') {
+        stepDown(); // 加速往下一格
+        return;
+      }
+
+      draw();
+    }
+
+    // 方塊往下掉一格、落地寫入與消行 (對應你的 while(!land) 後半段)
+    function stepDown() {
+      if (end) return;
+
+      if (checkDown()) {
+        x++;
+      } else {
+        // 落地寫入地圖 a
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            if (b[n][m][i][j] === '*') {
+              a[i + x][j + y] = '*';
+            }
+          }
+        }
+
+        // 你的消行演算法 (count == 13)
+        let count = 0;
+        for (let i = 8; i >= 1; i--) {
+          for (let j = 1; j < 14; j++) {
+            if (a[i][j] === '*') {
+              count++;
+            }
+          }
+          if (count === 13) {
+            lines++;
+            score += 100;
+            document.getElementById("lines").innerText = lines;
+            document.getElementById("score").innerText = score;
+
+            for (let k = i; k >= 1; k--) {
+              for (let j = 1; j < 14; j++) {
+                a[k][j] = a[k - 1][j];
+              }
+            }
+            for (let j = 1; j < 14; j++) {
+              a[0][j] = ' ';
+            }
+            i++;
+          }
+          count = 0;
+        }
+
+        // 你的遊戲結束判斷
+        for (let i = 1; i < 14; i++) {
+          if (a[0][i] !== ' ') {
+            end = true;
+          }
+        }
+
+        if (end) {
+          draw();
+          document.getElementById("restartBtn").style.display = "block";
+          setTimeout(() => alert("Game Over！你的分數：" + score), 50);
+          return;
+        }
+
+        spawnPiece();
+      }
+
+      draw();
+    }
+
+    // 繪製 10x15 地圖與移動中的方塊 (對應你的雙層 for 印出畫面)
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 10; i++) {
+        for (let j = 0; j < 15; j++) {
+          let isCurrentPiece = (i >= x && i < x + 3 && j >= y && j < y + 3 && b[n][m][i - x][j - y] === '*');
+
+          if (isCurrentPiece) {
+            // 正在掉落的方塊 (亮綠色)
+            ctx.fillStyle = "#4ecca3";
+            ctx.fillRect(j * CELL + 1, i * CELL + 1, CELL - 2, CELL - 2);
+          } else if (a[i][j] === '*') {
+            // 已經固定的方塊 (珊瑚紅)
+            ctx.fillStyle = "#e94560";
+            ctx.fillRect(j * CELL + 1, i * CELL + 1, CELL - 2, CELL - 2);
+          } else if (a[i][j] === '|' || a[i][j] === '_') {
+            // 邊界牆壁與地板 (深灰藍)
+            ctx.fillStyle = "#2b2b45";
+            ctx.fillRect(j * CELL, i * CELL, CELL, CELL);
+          } else {
+            // 空格格線 (微弱網格方便對齊)
+            ctx.strokeStyle = "#1c1c30";
+            ctx.strokeRect(j * CELL, i * CELL, CELL, CELL);
+          }
+        }
+      }
+    }
+
+    // 重新開始遊戲
+    function resetGame() {
+      initMap();
+      end = false;
+      score = 0;
+      lines = 0;
+      document.getElementById("lines").innerText = 0;
+      document.getElementById("score").innerText = 0;
+      document.getElementById("restartBtn").style.display = "none";
+      spawnPiece();
+      draw();
+    }
+
+    // 支援電腦鍵盤操作
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") handleInput('a');
+      if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") handleInput('d');
+      if (e.key === "w" || e.key === "W" || e.key === "ArrowUp") handleInput('w');
+      if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") handleInput('s');
+    });
+
+    // 啟動遊戲！每 650 毫秒自動往下掉一格
+    resetGame();
+    setInterval(() => {
+      if (!end) stepDown();
+    }, 650);
+  </script>
+</body>
+</html>
